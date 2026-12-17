@@ -241,6 +241,21 @@ class AppDataIsolationHook : IFrameworkHook {
                                 return@hookAfter
                             }
                         }
+
+                        // Starting an app with storage isolation is controlled by this
+                        // return value. Some releases keep the field false until the
+                        // process in which it is read has already been started, so force
+                        // the result after the original method returns. This is what
+                        // makes Zygote mount tmpfs over Android/data and Android/obb
+                        // and bind only the packages that belong to this process/UID.
+                        if (!voldHookSkipped) {
+                            if (hookData.result != true) {
+                                logI(TAG) {
+                                    "@needsStorageDataIsolation $uid and ${apps.contentToString()} - forcing storage isolation"
+                                }
+                            }
+                            hookData.result = true
+                        }
                     }
                 }
 
