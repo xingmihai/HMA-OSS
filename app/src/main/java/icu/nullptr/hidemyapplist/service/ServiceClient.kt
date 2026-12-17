@@ -90,6 +90,8 @@ object ServiceClient : IHMAService, IBinder.DeathRecipient {
 
     override fun getPackageNames(userId: Int) = service?.getPackageNames(userId)
 
+    override fun getSystemPackageNames() = service?.systemPackageNames
+
     override fun getPackageInfo(
         packageName: String?,
         userId: Int

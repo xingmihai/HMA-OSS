@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -15,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import dev.androidbroadcast.vbpd.viewBinding
 import icu.nullptr.hidemyapplist.MyApp.Companion.hmaApp
 import icu.nullptr.hidemyapplist.service.ConfigManager
+import icu.nullptr.hidemyapplist.service.ServiceClient
 import icu.nullptr.hidemyapplist.ui.util.applyPageWindowInsets
 import icu.nullptr.hidemyapplist.ui.util.navController
 import icu.nullptr.hidemyapplist.ui.util.setupToolbar
@@ -66,17 +68,22 @@ class StorageDiagnosticsFragment : Fragment(R.layout.fragment_storage_diagnostic
         runCatching { hmaApp.loadConfiguration() }
 
         viewLifecycleOwner.lifecycleScope.launch {
+            val configAvailable = ServiceClient.serviceVersion > 0 && ConfigManager.isInitialized
             val state = withContext(Dispatchers.IO) {
                 DiagnosticsState(
                     properties = readSystemProperties(SYSTEM_PROPERTY_KEYS),
                     fuseHide = readPackageState(appContext, FUSEHIDE_PACKAGE),
                     fuseFixer = readPackageState(appContext, FUSEFIXER_PACKAGE),
-                    altVoldAppDataIsolation = runCatching {
-                        ConfigManager.altVoldAppDataIsolation
-                    }.getOrNull(),
-                    forceMountData = runCatching {
-                        ConfigManager.forceMountData
-                    }.getOrNull(),
+                    altVoldAppDataIsolation = if (configAvailable) {
+                        runCatching { ConfigManager.altVoldAppDataIsolation }.getOrNull()
+                    } else {
+                        null
+                    },
+                    forceMountData = if (configAvailable) {
+                        runCatching { ConfigManager.forceMountData }.getOrNull()
+                    } else {
+                        null
+                    },
                 )
             }
 
@@ -116,7 +123,7 @@ class StorageDiagnosticsFragment : Fragment(R.layout.fragment_storage_diagnostic
             getString(R.string.diag_app_fusefixer),
             state.fuseFixer,
         )
-        binding.openFusehide.isVisible = state.fuseHide.installed
+        binding.openFusehide.isVisible = state.fuseHide.installed == true
     }
 
     private fun booleanText(value: Boolean?): String = when (value) {
@@ -127,7 +134,8 @@ class StorageDiagnosticsFragment : Fragment(R.layout.fragment_storage_diagnostic
 
     private fun packageStateText(appName: String, state: PackageState): String {
         val status = when {
-            !state.installed -> getString(R.string.diag_app_not_installed)
+            state.installed == null -> getString(R.string.diag_value_unavailable)
+            state.installed == false -> getString(R.string.diag_app_not_installed)
             state.version.isNullOrEmpty() -> getString(R.string.diag_app_installed_no_version)
             else -> getString(R.string.diag_app_installed, state.version)
         }
@@ -196,12 +204,20 @@ class StorageDiagnosticsFragment : Fragment(R.layout.fragment_storage_diagnostic
         var lastError: Throwable? = null
 
         for (binary in GETPROP_BINARIES) {
+            var process: Process? = null
             try {
-                val process = ProcessBuilder(binary).redirectErrorStream(true).start()
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                if (!process.waitFor(1, TimeUnit.SECONDS)) {
-                    process.destroy()
+                val started = ProcessBuilder(binary).redirectErrorStream(true).start()
+                process = started
+
+                // Wait for exit before reading to EOF. A hung process must not
+                // keep the diagnostics coroutine blocked.
+                if (!started.waitFor(1, TimeUnit.SECONDS)) {
+                    started.destroy()
+                    lastError = IllegalStateException("$binary timed out")
+                    continue
                 }
+
+                val output = started.inputStream.bufferedReader().use { it.readText() }
 
                 val linePattern = Regex("""^\[(.*?)]: \[(.*)]$""")
 
@@ -211,6 +227,9 @@ class StorageDiagnosticsFragment : Fragment(R.layout.fragment_storage_diagnostic
                 }.toMap()
             } catch (t: Throwable) {
                 lastError = t
+            } finally {
+                // A timed-out getprop may still hold its streams open.
+                runCatching { process?.destroy() }
             }
         }
 
@@ -236,13 +255,16 @@ class StorageDiagnosticsFragment : Fragment(R.layout.fragment_storage_diagnostic
         return try {
             val info = context.packageManager.getPackageInfo(packageName, 0)
             PackageState(installed = true, version = info.versionName)
-        } catch (_: Throwable) {
+        } catch (_: PackageManager.NameNotFoundException) {
             PackageState(installed = false, version = null)
+        } catch (_: Throwable) {
+            // Permission/package-manager failures are not proof of absence.
+            PackageState(installed = null, version = null)
         }
     }
 
     private data class PackageState(
-        val installed: Boolean,
+        val installed: Boolean?,
         val version: String?,
     )
 

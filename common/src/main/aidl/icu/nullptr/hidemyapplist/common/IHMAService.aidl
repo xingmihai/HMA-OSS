@@ -57,4 +57,6 @@ interface IHMAService {
     void reloadConfigFromFile() = 25;
 
     int[] getUserProfiles() = 26;
+
+    String[] getSystemPackageNames() = 27;
 }

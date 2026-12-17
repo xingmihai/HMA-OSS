@@ -2,9 +2,10 @@ package org.frknkrc44.hma_oss.ui.util
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import icu.nullptr.hidemyapplist.common.Constants
 import icu.nullptr.hidemyapplist.common.JsonConfig
-import icu.nullptr.hidemyapplist.service.ConfigManager
+import icu.nullptr.hidemyapplist.common.PropertyUtils
 import icu.nullptr.hidemyapplist.service.ServiceClient
 import org.frknkrc44.hma_oss.R
 
@@ -49,6 +50,9 @@ object VisibilityReport {
         val sb = StringBuilder()
         val local = loadLocalPackages(context)
         val (universe, packageSource) = loadUniverse(local)
+        val serviceSystemPackages = loadSystemPackages(local)
+        val systemPackagesKnown = serviceSystemPackages != null
+        val systemPackages = serviceSystemPackages ?: local.systemPackages
 
         sb.appendLine(context.getString(R.string.visibility_report_header, sanitizeLabel(packageName)))
         sb.appendLine(
@@ -189,7 +193,7 @@ object VisibilityReport {
                     appConfig = appConfig,
                     packageName = packageName,
                     universe = universe,
-                    systemPackages = local.systemPackages,
+                    systemPackages = systemPackages,
                     templateUnion = templateUnion,
                     presetUnion = presetUnion,
                     ignoredPackagesForPresets = config.ignoredPackagesForPresets,
@@ -232,11 +236,16 @@ object VisibilityReport {
         sb.appendLine()
 
         val altConfigured = config.altVoldAppDataIsolation
-        val altEffective = runCatching { ConfigManager.altVoldAppDataIsolation }.getOrDefault(false)
+        val altEffective = altConfigured &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                runCatching { !PropertyUtils.isVoldAppDataIsolationEnabled }.getOrDefault(false) &&
+                runCatching { PropertyUtils.isFuseEnabled }.getOrDefault(false) &&
+                ServiceClient.managerWorkMode == Constants.MANAGER_WORK_MODE_OK &&
+                ServiceClient.loadedHooks?.any { it.contains("AppDataIsolationHook") } == true
         val skipSystem = config.skipSystemAppDataIsolation
         val targetSystem = when {
-            !local.available -> null
-            local.systemPackages.contains(packageName) -> true
+            !systemPackagesKnown -> null
+            packageName in systemPackages -> true
             else -> false
         }
 
@@ -295,7 +304,7 @@ object VisibilityReport {
                 )
             )
         }
-        if (!local.available && appConfig.useWhitelist && appConfig.excludeSystemApps && enabled && !guarded) {
+        if (!systemPackagesKnown && appConfig.useWhitelist && appConfig.excludeSystemApps && enabled && !guarded) {
             sb.appendLine(context.getString(R.string.visibility_report_warning_system_unknown))
         }
         sb.appendLine(context.getString(R.string.visibility_report_warning_runtime))
@@ -414,6 +423,18 @@ object VisibilityReport {
             }
         }
         return LocalPackageData(names, system, true)
+    }
+
+    /**
+     * Prefer the service's system-app set because it is the exact set used by
+     * HMAService shouldHideInt. The local fallback only covers the manager user.
+     */
+    private fun loadSystemPackages(local: LocalPackageData): Set<String>? {
+        val fromService = runCatching { ServiceClient.getSystemPackageNames() }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+        if (fromService != null) return fromService.toSet()
+        return if (local.available) local.systemPackages else null
     }
 
     private fun appendPackageSource(context: Context, sb: StringBuilder, source: PackageSource) {
