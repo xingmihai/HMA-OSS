@@ -38,7 +38,10 @@ fun getUncommittedSuffix(): String {
     val shortRef = "git rev-parse --short HEAD".execute()
 
     if (ciBuild) {
-        val headRefVal = providers.environmentVariable("GITHUB_HEAD_REF").orElse("HEAD").get()
+        val headRefVal = providers.environmentVariable("GITHUB_HEAD_REF")
+            .orElse("HEAD")
+            .get()
+            .replace('/', '_')
         return "$headRefVal-$shortRef"
     }
 
