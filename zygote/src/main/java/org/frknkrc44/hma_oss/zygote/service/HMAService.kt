@@ -22,7 +22,6 @@ import icu.nullptr.hidemyapplist.common.RiskyPackageUtils
 import icu.nullptr.hidemyapplist.common.SettingsPresets
 import icu.nullptr.hidemyapplist.common.Utils.cleanRemnantsFromConfig
 import icu.nullptr.hidemyapplist.common.Utils.conflictedModules
-import icu.nullptr.hidemyapplist.common.Utils.encoder
 import icu.nullptr.hidemyapplist.common.Utils.generateRandomString
 import icu.nullptr.hidemyapplist.common.Utils.getInstalledApplicationsCompat
 import icu.nullptr.hidemyapplist.common.Utils.getPackageInfoCompat
@@ -30,6 +29,8 @@ import icu.nullptr.hidemyapplist.common.Utils.isSystemApp
 import icu.nullptr.hidemyapplist.common.settings_presets.BasePreset
 import icu.nullptr.hidemyapplist.common.settings_presets.InputMethodPreset
 import icu.nullptr.hidemyapplist.common.settings_presets.ReplacementItem
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.frknkrc44.hma_oss.common.BuildConfig
 import org.frknkrc44.hma_oss.zygote.hook.AccessibilityHook
 import org.frknkrc44.hma_oss.zygote.hook.AccountManagerHook
@@ -261,14 +262,14 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
 
     fun saveModuleStatus() {
         try {
-            val json = mapOf(
-                "workMode" to managerWorkMode,
-                "managerUid" to appUid,
-                "bootId" to bootId,
-            )
+            val json = buildJsonObject {
+                put("workMode", managerWorkMode)
+                put("managerUid", appUid)
+                put("bootId", bootId)
+            }
 
             ensureFileIsRW(moduleStatusFile, true)
-            moduleStatusFile.writeText(encoder.encodeToString(json))
+            moduleStatusFile.writeText(json.toString())
         } catch (cause: Throwable) {
             logE(TAG, cause) { "An error occurred while writing the status JSON" }
         }
