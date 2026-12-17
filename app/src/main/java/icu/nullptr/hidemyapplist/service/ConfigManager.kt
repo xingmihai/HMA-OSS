@@ -40,13 +40,19 @@ object ConfigManager {
 
     private const val TAG = "ConfigManager"
     private var config = JsonConfig()
+    private var initialized = false
+
+    val isInitialized: Boolean
+        get() = initialized
 
     fun init() {
         try {
             val rawConfig = ServiceClient.config
             config = JsonConfig.parse(rawConfig)
+            initialized = ServiceClient.serviceVersion > 0
         } catch (_: Throwable) {
             // ignore the issues
+            initialized = false
         }
 
         config.configVersion = BuildConfig.CONFIG_VERSION

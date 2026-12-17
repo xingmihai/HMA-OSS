@@ -91,6 +91,18 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
     val dataHolder = HMAServiceDataHolder()
 
     private var managerWorkMode: Int = Constants.MANAGER_WORK_MODE_UNKNOWN
+    private val bootId: String by lazy {
+        runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: runCatching {
+                File("/proc/1/stat").readText()
+                    .substringAfterLast(") ", "")
+                    .split(' ')
+                    .getOrNull(19)
+                    .orEmpty()
+            }.getOrDefault("")
+    }
 
     private lateinit var dataDir: String
     private lateinit var configFile: File
@@ -252,6 +264,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
             val json = mapOf(
                 "workMode" to managerWorkMode,
                 "managerUid" to appUid,
+                "bootId" to bootId,
             )
 
             ensureFileIsRW(moduleStatusFile, true)
@@ -781,6 +794,8 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
             pms.isPackageAvailable(packageName, userId)
         }.toTypedArray()
     }
+
+    override fun getSystemPackageNames(): Array<String> = systemApps.toTypedArray()
 
     override fun getPackageInfo(
         packageName: String,
